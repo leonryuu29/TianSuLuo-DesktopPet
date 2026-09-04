@@ -1,0 +1,33 @@
+﻿# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Local user configs (CRITICAL: prevents API Key leak)
+config.json
+tian_su_luo_cfg.json
+
+# PyInstaller / Build outputs (Binaries should be in GitHub Releases)
+build/
+dist/
+*.exe
+*.spec
+
+# Log files & scratch files
+*.log
+crash.log
+crash_error.log
+test*.py
+
+# Operating System files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+# IDE & Editor folders
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
