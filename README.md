@@ -83,7 +83,7 @@
 
 ### 1. 克隆本仓库
 ```bash
-git clone https://github.com/YOUR_USERNAME/TianSuLuo.git
+git clone https://github.com/Foollight/Sorolin-DesktopPet.git
 cd TianSuLuo
 ```
 
