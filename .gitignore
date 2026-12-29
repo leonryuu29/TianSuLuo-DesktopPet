@@ -17,7 +17,7 @@ dist/
 *.log
 crash.log
 crash_error.log
-test*.py
+/test*.py
 
 # Operating System files
 Thumbs.db
@@ -31,3 +31,7 @@ $RECYCLE.BIN/
 .idea/
 *.sublime-project
 *.sublime-workspace
+
+# Local environment & private sound packs
+.venv/
+custom_sounds/

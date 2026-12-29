@@ -51,7 +51,9 @@ from ai_dialogue import (
     AIWorkerThread, AISettingsDialog, ChatInputWidget,
     DEFAULT_TIAN_SU_LUO_SYSTEM_PROMPT
 )
+import sound
 import startup
+from mischief import MischiefMixin
 
 
 def get_resource_path(relative_path: str) -> str:
@@ -329,6 +331,13 @@ class PetManager:
             cls.pets.remove(pet)
 
     @classmethod
+    def save_primary(cls):
+        """共用设置只由主天素罗写入配置"""
+        for p in cls.pets:
+            if p.is_primary:
+                p._save_config()
+
+    @classmethod
     def set_all_skin(cls, skin_name: str):
         """同步切换所有在场天素罗的玩偶皮肤材质"""
         for p in cls.pets:
@@ -491,7 +500,7 @@ class PetManager:
         QTimer.singleShot(2600, p2_reply)
 
 
-class TianSuLuoPet(QWidget):
+class TianSuLuoPet(MischiefMixin, QWidget):
     STATE_IDLE = "idle"
     STATE_WALK = "walk"
     STATE_FETCH_CHIP = "fetch_chip"
@@ -606,6 +615,9 @@ class TianSuLuoPet(QWidget):
         self.pomodoro_seconds_left = 25 * 60
         self.water_reminder_enabled = True
         self.water_timer_count = 0
+        
+        # 欠打模式
+        self._init_mischief()
         
         # 8. 窗口尺寸设置
         self._update_window_size()
@@ -726,6 +738,30 @@ class TianSuLuoPet(QWidget):
         feed_action.triggered.connect(self.feed_chips)
         self.menu.addAction(feed_action)
         
+        # 声音与欠打模式
+        self.mischief_action = QAction("😈 欠打模式 (碰瓷/躲鼠标/乱爬墙)", self, checkable=True)
+        self.mischief_action.triggered.connect(self.toggle_mischief)
+        self.menu.addAction(self.mischief_action)
+
+        sound_menu = self.menu.addMenu("🔊 声音")
+        self.sound_action = QAction("🔊 开启音效", self, checkable=True)
+        self.sound_action.triggered.connect(self.toggle_sound)
+        sound_menu.addAction(self.sound_action)
+        shout_action = QAction("📢 喊一声欧耶", self)
+        shout_action.triggered.connect(self.shout)
+        sound_menu.addAction(shout_action)
+        sound_menu.addSeparator()
+        volume_group = QActionGroup(self)
+        self.volume_actions = {}
+        for label, val in [("🔈 小声", 0.3), ("🔉 正常", 0.6), ("📣 吵死人", 1.0)]:
+            act = QAction(label, self, checkable=True)
+            act.triggered.connect(lambda checked, v=val: self.set_volume(v))
+            volume_group.addAction(act)
+            sound_menu.addAction(act)
+            self.volume_actions[val] = act
+        self.menu.aboutToShow.connect(self._sync_shared_actions)
+        self._sync_shared_actions()
+
         # 2. 大模型 AI 智能对话模块
         ai_menu = self.menu.addMenu("🤖 大模型 AI 智能对话")
         chat_now_action = QAction("💬 呼叫天素罗聊天 (打开输入框)", self)
@@ -913,6 +949,40 @@ class TianSuLuoPet(QWidget):
             self.tray_icon.setContextMenu(self.menu)
             self.tray_icon.show()
             self.tray_icon.activated.connect(self._on_tray_activated)
+
+    def _sync_shared_actions(self):
+        """声音和欠打开关由所有天素罗共用，打开菜单时同步勾选状态"""
+        self.mischief_action.setChecked(MischiefMixin.mischief_enabled)
+        self.sound_action.setChecked(sound.box.enabled)
+        for val, act in self.volume_actions.items():
+            act.setChecked(abs(val - sound.box.volume) < 0.05)
+
+    def toggle_mischief(self, checked: bool):
+        MischiefMixin.mischief_enabled = checked
+        if checked:
+            self.taunt()
+        else:
+            self.show_message("哼，天素罗会乖乖的。大概。", duration_ms=3000)
+        PetManager.save_primary()
+
+    def toggle_sound(self, checked: bool):
+        sound.box.enabled = checked
+        if checked:
+            sound.box.play("ouye")
+        else:
+            sound.box.stop_all()
+        PetManager.save_primary()
+
+    def set_volume(self, value: float):
+        sound.box.volume = value
+        sound.box.play("ouye")
+        PetManager.save_primary()
+
+    def _spawn_particle(self, p_type: str):
+        pet_size = self.pet_base_size * self.scale_factor
+        cx = self.width() // 2 + random.uniform(-0.2, 0.2) * pet_size
+        cy = self.height() - 10 * self.scale_factor - pet_size * 0.5
+        self.particles.append(Particle(cx, cy, p_type))
 
     def _on_tray_activated(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
@@ -1224,9 +1294,12 @@ class TianSuLuoPet(QWidget):
             cy = h // 2 + random.randint(-20, 20)
             self.particles.append(Particle(cx, cy, "star"))
             
+        if self._clumsy_step():
+            return
+            
         cur_x = self.x()
         cur_y = self.y()
-        spd = max(1.0, self.base_climb_speed * self.speed_factor * self.scale_factor * (1.0 if not self.cpu_monitor_enabled else min(2.0, self.cpu_wobble_boost)))
+        spd = self._climb_boost * max(1.0, self.base_climb_speed * self.speed_factor * self.scale_factor * (1.0 if not self.cpu_monitor_enabled else min(2.0, self.cpu_wobble_boost)))
         
         if self.wall_edge == "bottom":
             self.base_rotation = 0.0
@@ -1308,16 +1381,22 @@ class TianSuLuoPet(QWidget):
             if new_y >= target_y:
                 new_y = target_y
                 if self.velocity_y > 2.5:
+                    sound.box.play("boing")
                     self.velocity_y = -self.velocity_y * 0.38
                 else:
                     self.velocity_y = 0.0
                     self.is_falling = False
                     self.state = self.STATE_IDLE
                     self.base_rotation = 0.0
-                    self.show_message(get_drop_quote())
+                    if not self._on_landed():
+                        sound.box.play("ouye")
+                        self.show_message(get_drop_quote())
             self.move(self.x(), int(new_y))
             
-        if self.state == self.STATE_IDLE:
+        if self.state in self.MISCHIEF_STATES:
+            self._animate_mischief()
+            
+        elif self.state == self.STATE_IDLE:
             t = self.anim_tick * 0.03 * self.cpu_wobble_boost
             self.scale_y_mod = 1.0 + 0.025 * math.sin(t)
             self.wobble_angle = 1.5 * math.sin(t * 0.5) * self.cpu_wobble_boost
@@ -1455,6 +1534,8 @@ class TianSuLuoPet(QWidget):
             self.wobble_angle = 0.0
             self.jump_offset_y = 0.0
             
+            if self.anim_tick % 750 == 0:
+                sound.box.play("snore")
             if self.anim_tick % 36 == 0:
                 cx = self.width() // 2 + 25
                 cy = self.height() // 2 - 40
@@ -1495,8 +1576,13 @@ class TianSuLuoPet(QWidget):
                 reminder = random.choice([HEALTH_WATER_REMINDER, HEALTH_REST_REMINDER])
                 self.show_message(reminder, duration_ms=7000)
                 
+        if self.is_primary:
+            sound.box.muted_for_focus = any(p.pomodoro_active for p in PetManager.pets)
+            
         if self.state in [self.STATE_IDLE, self.STATE_WALK] and not self.is_wall_climbing and not self.is_quitting:
             if self.find_and_fetch_nearest_chip():
+                return
+            if self._mischief_second():
                 return
                 
             if self.idle_time > 90 and self.state != self.STATE_SLEEP:
@@ -1533,11 +1619,11 @@ class TianSuLuoPet(QWidget):
         pet_size = int(self.pet_base_size * self.scale_factor)
         
         # 1. 绘制玩偶精灵图
-        if self.state == self.STATE_DRAG:
+        if self.state == self.STATE_DRAG or self._slipped or self._is_fake_crying():
             pixmap = self.pixmaps.get('crying', self.pixmaps.get('idle'))
         elif self.state == self.STATE_EAT:
             pixmap = self.pixmaps.get('eating', self.pixmaps.get('idle'))
-        elif self.state in [self.STATE_HAPPY, self.STATE_SPIN, self.STATE_JUMP, self.STATE_FETCH_CHIP, self.STATE_FAREWELL]:
+        elif self.state in [self.STATE_HAPPY, self.STATE_SPIN, self.STATE_JUMP, self.STATE_FETCH_CHIP, self.STATE_FAREWELL, *self.MISCHIEF_STATES]:
             pixmap = self.pixmaps.get('happy', self.pixmaps.get('idle'))
         elif self.state == self.STATE_SLEEP:
             pixmap = self.pixmaps.get('sleeping', self.pixmaps.get('idle'))
@@ -1690,10 +1776,15 @@ class TianSuLuoPet(QWidget):
                 painter.drawEllipse(QPointF(p.x, p.y), p.size * 0.6, p.size)
 
     # ==================== 鼠标交互与智能吸附 ====================
+    def enterEvent(self, event):
+        self._maybe_dodge(QCursor.pos().x())
+        super().enterEvent(event)
+
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self.is_mouse_pressed = True
             self.is_drag_active = False
+            self._slipped = False
             self.press_global_pos = event.globalPos()
             self.drag_offset = event.globalPos() - self.frameGeometry().topLeft()
             self.idle_time = 0
@@ -1711,6 +1802,8 @@ class TianSuLuoPet(QWidget):
                     self.state = self.STATE_DRAG
                     self.spin_angle = 0.0
                     self.base_rotation = 0.0
+                    self.jump_offset_y = 0.0
+                    sound.box.play(random.choice(["oulou", "cry"]))
                     self.show_message(get_drag_quote())
                 
                 new_pos = event.globalPos() - self.drag_offset
@@ -1736,7 +1829,9 @@ class TianSuLuoPet(QWidget):
                 if self.is_primary:
                     self._save_config()
             elif self.is_mouse_pressed:
-                if random.random() < 0.3:
+                if self._on_poke():
+                    pass
+                elif random.random() < 0.3:
                     self.spin_cheer()
                 else:
                     self.pet_head()
@@ -1762,6 +1857,7 @@ class TianSuLuoPet(QWidget):
         self.idle_time = 0
         self.state = self.STATE_SPIN
         self.spin_angle = 0.0
+        sound.box.play("ouye_spin")
         self.show_message(get_spin_quote(), duration_ms=5000)
         if not self.is_infinite_spin:
             QTimer.singleShot(2500, self._restore_idle)
@@ -1802,6 +1898,7 @@ class TianSuLuoPet(QWidget):
             return
         self.idle_time = 0
         self.state = self.STATE_JUMP
+        sound.box.play("ouye")
         self.show_message(get_jump_quote(), duration_ms=4500)
         QTimer.singleShot(2500, self._restore_idle)
 
@@ -1819,6 +1916,8 @@ class TianSuLuoPet(QWidget):
             return
         self.idle_time = 0
         self.state = self.STATE_EAT
+        sound.box.play("crunch")
+        QTimer.singleShot(1500, lambda: self.state == self.STATE_EAT and sound.box.play("crunch"))
         self.show_message(get_eat_quote(), duration_ms=6000)
         QTimer.singleShot(4500, self._restore_idle)
 
@@ -1827,6 +1926,7 @@ class TianSuLuoPet(QWidget):
             return
         self.idle_time = 0
         self.state = self.STATE_HAPPY
+        sound.box.play("ouye")
         self.show_message(get_click_quote())
         QTimer.singleShot(3500, self._restore_idle)
 
@@ -1959,6 +2059,9 @@ class TianSuLuoPet(QWidget):
             "always_on_top": self.always_on_top,
             "water_reminder": self.water_reminder_enabled,
             "cpu_monitor_enabled": self.cpu_monitor_enabled,
+            "sound_enabled": sound.box.enabled,
+            "sound_volume": sound.box.volume,
+            "mischief_enabled": MischiefMixin.mischief_enabled,
             "ai_config": self.ai_config
         }
         try:
@@ -1980,6 +2083,10 @@ class TianSuLuoPet(QWidget):
                     self.always_on_top = cfg.get("always_on_top", True)
                     self.water_reminder_enabled = cfg.get("water_reminder", True)
                     self.cpu_monitor_enabled = cfg.get("cpu_monitor_enabled", False)
+                    
+                    sound.box.enabled = bool(cfg.get("sound_enabled", True))
+                    sound.box.volume = max(0.0, min(1.0, float(cfg.get("sound_volume", 0.6))))
+                    MischiefMixin.mischief_enabled = bool(cfg.get("mischief_enabled", True))
                     
                     loaded_ai = cfg.get("ai_config", {})
                     if loaded_ai:
