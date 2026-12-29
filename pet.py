@@ -1806,7 +1806,8 @@ class TianSuLuoPet(MischiefMixin, QWidget):
                     self.spin_angle = 0.0
                     self.base_rotation = 0.0
                     self.jump_offset_y = 0.0
-                    sound.box.play(random.choice(["oulou", "sob", "cry"]))
+                    sound.box.stop_all()  # 被抓着时只叫这一种，松手才停
+                    sound.box.play("drag", loop=True)
                     self.show_message(get_drag_quote())
                 
                 new_pos = event.globalPos() - self.drag_offset
@@ -1820,6 +1821,7 @@ class TianSuLuoPet(MischiefMixin, QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             if self.is_drag_active:
                 self.is_drag_active = False
+                sound.box.stop("drag")
                 
                 if self.is_wall_climbing:
                     self.snap_to_closest_edge(self.x(), self.y())

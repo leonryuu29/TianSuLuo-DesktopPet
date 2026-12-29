@@ -28,7 +28,7 @@ MIN_GAP = {"snore": 6.0, "crunch": 0.8}
 DEFAULT_GAP = 0.25
 
 # 没有对应音效时用哪个顶替
-FALLBACK = {"huai": "lue", "sob": "cry", "talk": "ouye"}
+FALLBACK = {"huai": "lue", "sob": "cry", "talk": "ouye", "drag": "oulou"}
 
 
 def find_files(event: str) -> list:
@@ -50,7 +50,7 @@ class SoundBox:
         self._effects = {}
         self._last = {}
 
-    def play(self, event: str) -> bool:
+    def play(self, event: str, loop: bool = False) -> bool:
         if not self.enabled or self.muted_for_focus or QSoundEffect is None:
             return False
         now = time.monotonic()
@@ -64,6 +64,7 @@ class SoundBox:
         self._last[event] = now
         effect = random.choice(self._effects[event])
         effect.setVolume(self.volume)
+        effect.setLoopCount(QSoundEffect.Infinite if loop else 1)
         effect.play()
         return True
 

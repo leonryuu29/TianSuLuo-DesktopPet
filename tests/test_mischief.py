@@ -10,6 +10,8 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from PyQt5.QtCore import QEvent, QPointF, Qt
+from PyQt5.QtGui import QMouseEvent
 from PyQt5.QtWidgets import QApplication
 
 app = QApplication.instance() or QApplication([])
@@ -56,7 +58,7 @@ class MischiefTest(unittest.TestCase):
         for target, attr, new in [
             (pet_module.TianSuLuoPet, "_load_config", lambda s: None),
             (pet_module.TianSuLuoPet, "_save_config", lambda s: None),
-            (sound.box, "play", lambda e: self.played.append(e) or True),
+            (sound.box, "play", lambda e, loop=False: self.played.append(e) or True),
         ]:
             p = mock.patch.object(target, attr, new)
             p.start()
@@ -91,6 +93,19 @@ class MischiefTest(unittest.TestCase):
         self.frames(240)
         self.assertEqual(self.pet.state, "idle")
         self.assertIn("ouye_sad", self.played)
+
+    def test_drag_only_makes_drag_sound_and_stops_on_release(self):
+        def event(kind, buttons, x):
+            return QMouseEvent(kind, QPointF(x, 50), QPointF(500 + x, 550), Qt.LeftButton, buttons, Qt.NoModifier)
+        with mock.patch.object(sound.box, "stop") as stop:
+            self.pet.mousePressEvent(event(QEvent.MouseButtonPress, Qt.LeftButton, 50))
+            for x in (80, 110, 140):
+                self.pet.mouseMoveEvent(event(QEvent.MouseMove, Qt.LeftButton, x))
+            self.frames(60)
+            self.assertEqual(self.played, ["drag"])
+            stop.assert_not_called()
+            self.pet.mouseReleaseEvent(event(QEvent.MouseButtonRelease, Qt.NoButton, 140))
+            stop.assert_called_with("drag")
 
     def test_cry_on_demand_does_not_interrupt_climbing(self):
         self.pet.clumsy_climb()
