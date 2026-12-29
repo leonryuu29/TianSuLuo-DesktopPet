@@ -19,6 +19,13 @@ FLOP_QUOTES = [
     "呜哇哇！坏人类欺负饱饱！大家快来看呀！",
 ]
 FLOP_END_QUOTES = ["骗你的，欧耶。", "欧耶！坏人类上当啦！", "起来了，没人理天素罗，没意思。"]
+SULK_QUOTES = [
+    "嗯哼……嗯哼……嗯哼……嗯哼……",
+    "嗯哼嗯哼……没人给天素罗薯片片……",
+    "嗯哼……天素罗没哭……嗯哼……是眼睛出汗汗……",
+]
+SULK_END_QUOTES = ["……哭累了。有薯片片吗？", "欧耶。（擤鼻涕）", "哭完了。坏人类都不来哄，记小本本上了。"]
+TALK_QUOTE = "天素罗饱饱只有家家，所以天素罗饱饱跟你一家！"
 TAUNT_QUOTES = [
     "略略略略略！打不到打不到！",
     "嘿嘿嘿，坏人类又在摸鱼鱼！",
@@ -36,6 +43,8 @@ POKE_WARN_AT = 3
 POKE_RAGE_AT = 5
 DODGE_CHANCE = 0.35
 DODGE_COOLDOWN = 20.0
+CRY_TICKS = 320  # 哭约 5 秒，然后突然收住
+SOB_BEAT = 18  # 一声“嗯哼”约 18 帧，抽抽的动作跟着它
 SLIP_CHANCE = 0.004  # 爬墙时每帧脚滑概率，平均约 4 秒
 
 
@@ -44,7 +53,8 @@ class MischiefMixin:
     STATE_FLOP = "flop"
     STATE_TAUNT = "taunt"
     STATE_DODGE = "dodge"
-    MISCHIEF_STATES = (STATE_FLOP, STATE_TAUNT, STATE_DODGE)
+    STATE_SULK = "sulk"
+    MISCHIEF_STATES = (STATE_FLOP, STATE_TAUNT, STATE_DODGE, STATE_SULK)
 
     mischief_enabled = True  # 类属性：所有天素罗共用一个开关
 
@@ -76,7 +86,7 @@ class MischiefMixin:
         if self._mischief_countdown > 0:
             return False
         self._mischief_countdown = random.randint(35, 80)
-        random.choice([self.flop, self.taunt, self.shout, self.clumsy_climb])()
+        random.choice([self.flop, self.sulk, self.sulk, self.taunt, self.shout, self.talk, self.clumsy_climb])()
         return True
 
     # ---------- 动作 ----------
@@ -84,8 +94,26 @@ class MischiefMixin:
         """碰瓷：往地上一躺就开始哭"""
         self._begin(self.STATE_FLOP)
         sound.box.play("splat")
-        QTimer.singleShot(250, lambda: self.state == self.STATE_FLOP and sound.box.play("cry"))
+        QTimer.singleShot(250, lambda: self.state == self.STATE_FLOP and sound.box.play(random.choice(["sob", "sob", "cry"])))
         self.show_message(quote or random.choice(FLOP_QUOTES), duration_ms=3500)
+
+    def sulk(self):
+        """蹲着一抽一抽地哭：嗯哼嗯哼嗯哼"""
+        self._begin(self.STATE_SULK)
+        sound.box.play("sob")
+        self.show_message(random.choice(SULK_QUOTES), duration_ms=4500)
+
+    def cry_on_demand(self):
+        """右键点播；正忙着爬墙之类的时候只出声"""
+        if self.state in (self.STATE_IDLE, self.STATE_WALK) and not (self.is_wall_climbing or self.is_falling):
+            self.sulk()
+        else:
+            sound.box.play("sob")
+
+    def talk(self):
+        self.idle_time = 0
+        sound.box.play("talk")
+        self.show_message(TALK_QUOTE, duration_ms=7000)
 
     def taunt(self):
         self._begin(self.STATE_TAUNT)
@@ -125,6 +153,7 @@ class MischiefMixin:
 
     def _on_poke(self) -> bool:
         """返回 True 表示这一下已经处理，不再走摸头"""
+        sound.box.stop("sob", "cry", "talk")
         now = time.monotonic()
         self._poke_times = [t for t in self._poke_times if now - t < POKE_WINDOW] + [now]
         if not MischiefMixin.mischief_enabled or self.pomodoro_active or self.is_wall_climbing or self.is_falling:
@@ -181,7 +210,7 @@ class MischiefMixin:
         self._auto_climb = False
         self.flop()
         if resume:
-            QTimer.singleShot(5500, self._resume_climb)
+            QTimer.singleShot(7500, self._resume_climb)
         return True
 
     def _resume_climb(self):
@@ -194,17 +223,30 @@ class MischiefMixin:
         t = self._mischief_tick
         k = self.scale_factor
         if self.state == self.STATE_FLOP:
-            lie = min(1.0, t / 12) if t < 200 else max(0.0, 1 - (t - 200) / 12)
-            kick = 6.0 * math.sin(t * 0.6) if 40 < t < 190 else 0.0  # 躺着蹬腿
+            lie = min(1.0, t / 12) if t < CRY_TICKS else max(0.0, 1 - (t - CRY_TICKS) / 12)
+            kick = 6.0 * math.sin(t * 0.6) if 40 < t < CRY_TICKS - 10 else 0.0  # 躺着蹬腿
             self.wobble_angle = 90.0 * lie + kick
             self.jump_offset_y = 22.0 * k * lie
             self.scale_y_mod = 1.0
-            if t < 190 and t % 7 == 0:
+            if t < CRY_TICKS - 10 and t % 7 == 0:
                 self._spawn_particle("tear")
-            if t == 200:
+            if t == CRY_TICKS:
+                sound.box.stop("sob", "cry")
                 sound.box.play("ouye")
                 self.show_message(random.choice(FLOP_END_QUOTES), duration_ms=2500)
-            if t >= 215:
+            if t >= CRY_TICKS + 15:
+                self._end_mischief()
+        elif self.state == self.STATE_SULK:
+            sob = abs(math.sin(math.pi * t / SOB_BEAT))
+            self.wobble_angle = 5.0 * math.sin(math.pi * t / SOB_BEAT)
+            self.scale_y_mod = 0.88 + 0.12 * sob
+            self.jump_offset_y = 6.0 * k * (1 - sob)
+            if t % 9 == 0:
+                self._spawn_particle("tear")
+            if t >= CRY_TICKS:
+                sound.box.stop("sob")
+                sound.box.play("ouye_sad")
+                self.show_message(random.choice(SULK_END_QUOTES), duration_ms=3000)
                 self._end_mischief()
         elif self.state == self.STATE_TAUNT:
             self.wobble_angle = 16.0 * math.sin(t * 0.45)
@@ -225,7 +267,8 @@ class MischiefMixin:
 
     def _is_fake_crying(self) -> bool:
         """躺着时是哭脸，说出“骗你的”那一刻立刻变笑脸"""
-        return self.state == self.STATE_FLOP and self._mischief_tick < 200
+        return (self.state == self.STATE_SULK
+                or self.state == self.STATE_FLOP and self._mischief_tick < CRY_TICKS)
 
     def _end_mischief(self):
         self.wobble_angle = 0.0

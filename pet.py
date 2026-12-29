@@ -750,6 +750,9 @@ class TianSuLuoPet(MischiefMixin, QWidget):
         shout_action = QAction("📢 喊一声欧耶", self)
         shout_action.triggered.connect(self.shout)
         sound_menu.addAction(shout_action)
+        cry_action = QAction("😭 嗯哼嗯哼哭一个", self)
+        cry_action.triggered.connect(lambda: self.cry_on_demand())
+        sound_menu.addAction(cry_action)
         sound_menu.addSeparator()
         volume_group = QActionGroup(self)
         self.volume_actions = {}
@@ -1803,7 +1806,7 @@ class TianSuLuoPet(MischiefMixin, QWidget):
                     self.spin_angle = 0.0
                     self.base_rotation = 0.0
                     self.jump_offset_y = 0.0
-                    sound.box.play(random.choice(["oulou", "cry"]))
+                    sound.box.play(random.choice(["oulou", "sob", "cry"]))
                     self.show_message(get_drag_quote())
                 
                 new_pos = event.globalPos() - self.drag_offset

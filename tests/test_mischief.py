@@ -77,10 +77,26 @@ class MischiefTest(unittest.TestCase):
         self.frames(100)
         self.assertEqual(self.pet.state, "flop")
         self.assertGreater(self.pet.wobble_angle, 75)
-        self.frames(120)
+        self.frames(240)
         self.assertEqual(self.pet.state, "idle")
         self.assertLess(abs(self.pet.wobble_angle), 5)  # 站直了，只剩待机轻晃
         self.assertIn("ouye", self.played)
+
+    def test_sulk_sobs_with_crying_face_then_recovers(self):
+        self.pet.cry_on_demand()
+        self.assertEqual(self.played, ["sob"])
+        self.frames(100)
+        self.assertEqual(self.pet.state, "sulk")
+        self.assertTrue(self.pet._is_fake_crying())
+        self.frames(240)
+        self.assertEqual(self.pet.state, "idle")
+        self.assertIn("ouye_sad", self.played)
+
+    def test_cry_on_demand_does_not_interrupt_climbing(self):
+        self.pet.clumsy_climb()
+        self.pet.cry_on_demand()
+        self.assertTrue(self.pet.is_wall_climbing)
+        self.assertIn("sob", self.played)
 
     def test_dodge_stays_on_screen_from_both_edges(self):
         screen = self.pet._get_screen_geometry()
@@ -105,7 +121,7 @@ class MischiefTest(unittest.TestCase):
         self.pet.move(self.pet.x(), 0)
         self.pet._slip()
         self.assertFalse(self.pet.is_wall_climbing)
-        self.frames(400)
+        self.frames(600)
         self.assertIn("oulou", self.played)
         self.assertIn("splat", self.played)
         self.frames(300)
@@ -129,10 +145,11 @@ class MischiefTest(unittest.TestCase):
             if i % 62 == 0:
                 self.pet._update_behavior()
                 self.pet.idle_time = min(self.pet.idle_time, 60)
+                self.pet._mischief_countdown = min(self.pet._mischief_countdown, 3)  # 多抽几次，每种都轮到
             if i % 160 == 0:
                 self.pet._restore_idle()  # 快进时真实时钟的 singleShot 来不及触发
             seen.add(self.pet.state)
-        self.assertTrue({"flop", "taunt", "wall_climb"} <= seen, seen)
+        self.assertTrue({"flop", "sulk", "taunt", "wall_climb"} <= seen, seen)
         self.assertTrue(self.pet._get_screen_geometry().adjusted(-200, -200, 200, 200).contains(self.pet.pos()))
 
 

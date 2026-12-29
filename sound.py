@@ -28,7 +28,7 @@ MIN_GAP = {"snore": 6.0, "crunch": 0.8}
 DEFAULT_GAP = 0.25
 
 # 没有对应音效时用哪个顶替
-FALLBACK = {"huai": "lue"}
+FALLBACK = {"huai": "lue", "sob": "cry", "talk": "ouye"}
 
 
 def find_files(event: str) -> list:
@@ -66,6 +66,11 @@ class SoundBox:
         effect.setVolume(self.volume)
         effect.play()
         return True
+
+    def stop(self, *events):
+        for event in events:
+            for effect in self._effects.get(event, []):
+                effect.stop()
 
     def stop_all(self):
         for effects in self._effects.values():
